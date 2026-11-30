@@ -1,0 +1,150 @@
+# The library crate `noiseextractor-core` on crates.io (crates/core,
+# docs/release.md). Only the core is published: the GUI needs wxWidgets and
+# a C++ toolchain to build, and the CLI and the Python bindings are
+# distributed as packages and wheels.
+#
+# When it runs:
+#
+#   - pull requests that touch the core, and pushes to main: package the
+#     crate and build the package on its own (as crates.io will), no upload.
+#   - tag vX.Y.Z: the same, then publish version X.Y.Z.
+#   - workflow_dispatch: package the chosen branch, or, with a `tag`, that
+#     release; with `publish` also upload it (for a release whose upload
+#     failed or was skipped).
+#
+# Uploading needs either the repository (or `crates-io` environment) secret
+# CARGO_REGISTRY_TOKEN, a crates.io API token with the `publish-new` and
+# `publish-update` scopes, or, once the crate exists, crates.io's trusted
+# publishing for this workflow file and the environment `crates-io` (then
+# the secret can be deleted). The secret wins when both are set.
+name: crates.io
+
+on:
+  # No path filter for pushes: GitHub would skip release tags with one.
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - crates/core/**
+      - Cargo.toml
+      - Cargo.lock
+      - LICENSE
+      - COPYING.LESSER
+      - .github/workflows/crates.yml
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to package instead of the branch (e.g. v0.2.0)
+        type: string
+        default: ""
+      publish:
+        description: Upload the packaged release to crates.io (needs a tag)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CRATE: noiseextractor-core
+
+concurrency:
+  group: crates-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  package:
+    name: Package
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The release tag of a manual run, else the event's commit.
+          ref: ${{ inputs.tag || github.ref }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: crates
+      - name: The crate's license files are the repository's
+        run: |
+          cmp LICENSE crates/core/LICENSE
+          cmp COPYING.LESSER crates/core/COPYING.LESSER
+      - id: version
+        name: The version matches the release tag
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          # `cargo pkgid` prints path+file:///...#0.2.0
+          version="$(cargo pkgid -p "$CRATE" | sed 's/.*[#@]//')"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "$CRATE $version"
+          case "$TAG" in
+            v*)
+              if [ "$TAG" != "v$version" ]; then
+                echo "::error::Tag $TAG does not match version $version in Cargo.toml."
+                exit 1
+              fi ;;
+          esac
+      # Builds the packaged crate in target/package on its own, from the
+      # files crates.io will get, so a missing file or a path dependency
+      # fails here and not in the upload.
+      - name: Package and build the package
+        run: |
+          cargo package -p "$CRATE" --locked
+          cargo package -p "$CRATE" --list
+      - uses: actions/upload-artifact@v7
+        with:
+          name: crate
+          path: target/package/*.crate
+          if-no-files-found: error
+
+  publish:
+    name: Publish to crates.io
+    needs: package
+    # Release tags, and manual runs asked to publish a release tag.
+    if: >-
+      startsWith(github.ref, 'refs/tags/v') ||
+      (github.event_name == 'workflow_dispatch' && inputs.publish && startsWith(inputs.tag, 'v'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: crates-io
+      url: https://crates.io/crates/noiseextractor-core
+    permissions:
+      # The OIDC token that trusted publishing exchanges for an upload token.
+      id-token: write
+    env:
+      VERSION: ${{ needs.package.outputs.version }}
+      HAS_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN != '' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - uses: dtolnay/rust-toolchain@stable
+      # crates.io refuses a version twice; a re-run after a successful
+      # upload must not fail on it.
+      - id: existing
+        name: Is this version already on crates.io?
+        run: |
+          code="$(curl -s -o /dev/null -w '%{http_code}' \
+            -A 'noiseextractor release workflow (github.com/gunterkoenigsmann/noiseextractor)' \
+            "https://crates.io/api/v1/crates/$CRATE/$VERSION")"
+          echo "crates.io answered $code"
+          if [ "$code" = 200 ]; then
+            echo "::notice::$CRATE $VERSION is already on crates.io; nothing to do."
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          fi
+      - id: auth
+        name: Trusted publishing
+        if: steps.existing.outputs.published != 'true' && env.HAS_TOKEN != 'true'
+        uses: rust-lang/crates-io-auth-action@v1
+      - name: Publish
+        if: steps.existing.outputs.published != 'true'
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN || steps.auth.outputs.token }}
+        run: cargo publish -p "$CRATE" --locked

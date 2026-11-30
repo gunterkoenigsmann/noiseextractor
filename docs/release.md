@@ -76,9 +76,50 @@ page does the same for any branch.
    merged pull requests, after the text of
    `docs/release-notes/vX.Y.Z.md` if that exists.
 4. A tag with a suffix, such as `v1.2.0-rc1`, becomes a pre-release.
-5. The snap's stable channel gets the release at the next weekly rebuild
+5. `crates.yml` publishes the library `noiseextractor-core` to
+   crates.io, and `python.yml` the Python package to PyPI ([python.md](python.md)).
+   See [crates.io](#cratesio) below for the one-time setup.
+6. The snap's stable channel gets the release at the next weekly rebuild
    (Mondays), or right away with *Snap publish* → *Run workflow*; see
    [snap.md](snap.md).
+
+## crates.io
+
+The analysis core, `crates/core`, is published as the library crate
+[`noiseextractor-core`](https://crates.io/crates/noiseextractor-core)
+(LGPL-3.0-or-later) by [`crates.yml`](../.github/workflows/crates.yml);
+its README is `crates/core/README.md` (an example that the doc tests run).
+The GUI is not published (it needs wxWidgets and a C++ toolchain to
+build), the CLI and the Python bindings are not either (they are in the
+packages above and on PyPI). The package holds only the sources, README
+and license files (`include` in `crates/core/Cargo.toml`): the tests read
+the whole repository, and their recordings are GPL.
+
+Every pull request that touches the core and every push to main package
+the crate and build the package on its own, as crates.io will. A release
+tag `vX.Y.Z` then uploads version `X.Y.Z`; a version already on
+crates.io is skipped, so re-runs are harmless.
+
+One-time setup by the owner (crates.io only lets a token create a new
+crate, so the first upload needs one):
+
+1. On crates.io (log in with GitHub, verify the e-mail address under
+   *Account Settings*), *Account Settings*, *API Tokens*, *New Token*:
+   name it e.g. `noiseextractor release`, scopes `publish-new` and
+   `publish-update`, crate pattern `noiseextractor-core`.
+2. On GitHub, *Settings*, *Environments*: create the environment
+   `crates-io` (optionally with required reviewers) and add the token as
+   its secret `CARGO_REGISTRY_TOKEN` (a repository secret works too).
+
+Later, the token can be replaced by trusted publishing (no secret): on
+crates.io, the crate's *Settings*, *Trusted Publishing*, add GitHub with
+owner `gunterkoenigsmann`, repository `noiseextractor`, workflow
+`crates.yml`, environment `crates-io`; then delete the secret. The
+workflow uses the secret while it exists and trusted publishing otherwise.
+
+To upload a release whose upload failed or was skipped (such as v0.2.0,
+which was tagged before this workflow existed): *Actions*, *crates.io*,
+*Run workflow*, with `tag` set to the release tag and *publish* ticked.
 
 ## Unsigned packages
 

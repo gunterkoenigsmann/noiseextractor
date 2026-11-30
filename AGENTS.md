@@ -24,6 +24,10 @@
 ## Layout
 
 * `crates/core`: all signal processing and state that does not need a window.
+  Published on crates.io as `noiseextractor-core` (`crates.yml`,
+  `docs/release.md`): give it no path-only dependency, keep its README
+  example running (it is a doc test), and keep `crates/core/LICENSE` and
+  `COPYING.LESSER` identical to the repository's (CI compares them).
   Start reading at `src/lib.rs` (signal flow), `filter.rs` (how filters
   combine), `engine.rs` (chunked background processing), `discover.rs`
   (finding a recording's sounds by NMF; found sounds are fitted frame by

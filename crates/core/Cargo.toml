@@ -6,6 +6,17 @@ edition.workspace = true
 # LGPL, so that other programs may link it (the GUI stays GPL, see README).
 license = "LGPL-3.0-or-later"
 repository.workspace = true
+# crates.io metadata (published by .github/workflows/crates.yml).
+homepage = "https://github.com/gunterkoenigsmann/noiseextractor"
+documentation = "https://docs.rs/noiseextractor-core"
+readme = "README.md"
+keywords = ["audio", "noise-reduction", "spectrogram", "dsp", "denoise"]
+categories = ["multimedia::audio", "science"]
+# Only what the library needs. The tests stay in the repository: they read
+# the packaging files of the whole repository, and their field recordings
+# (tests/fixtures, several MB) are GPL, not LGPL.
+# Leading slashes anchor the patterns (tests/fixtures has a README.md too).
+include = ["/src/**/*.rs", "/README.md", "/LICENSE", "/COPYING.LESSER"]
 
 [dependencies]
 anyhow.workspace = true
