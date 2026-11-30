@@ -10,7 +10,11 @@
 #   - tag vX.Y.Z: the same, then publish version X.Y.Z.
 #   - workflow_dispatch: package the chosen branch, or, with a `tag`, that
 #     release; with `publish` also upload it (for a release whose upload
-#     failed or was skipped).
+#     failed or was skipped). A release tagged before the crate was made
+#     publishable (v0.2.0) lacks the crate's README, license copies and
+#     metadata; for it, tick `from_branch` and run on main: the crate is
+#     then built from main, but only if its library code (crates/core/src)
+#     is still the tag's, and the version must still match the tag.
 #
 # Uploading needs either the repository (or `crates-io` environment) secret
 # CARGO_REGISTRY_TOKEN, a crates.io API token with the `publish-new` and
@@ -42,6 +46,13 @@ on:
         description: Upload the packaged release to crates.io (needs a tag)
         type: boolean
         default: false
+      from_branch:
+        description: >-
+          Build from the chosen branch instead of the tag, for a release
+          tagged before the crate was publishable (its library code must
+          equal the tag's)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -64,12 +75,37 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          # The release tag of a manual run, else the event's commit.
-          ref: ${{ inputs.tag || github.ref }}
+          # The release tag of a manual run (unless from_branch), else the
+          # event's commit.
+          ref: ${{ (inputs.from_branch && github.ref) || inputs.tag || github.ref }}
+          # The tags, to compare with the release in a from_branch run.
+          fetch-depth: ${{ inputs.from_branch && '0' || '1' }}
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
           key: crates
+      - name: A from_branch run builds the release's library code
+        if: inputs.from_branch
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          case "$TAG" in v*) ;; *) echo "::error::from_branch needs a release tag."; exit 1 ;; esac
+          git diff --stat "$TAG" -- crates/core/src
+          # Only lines added to lib.rs (crate docs, the README doc test)
+          # are allowed; any other change would publish code that the
+          # release does not contain.
+          other="$(git diff --name-only "$TAG" -- crates/core/src ':(exclude)crates/core/src/lib.rs')"
+          removed="$(git diff "$TAG" -- crates/core/src/lib.rs | grep -c '^-[^-]' || true)"
+          if [ -n "$other" ] || [ "$removed" != 0 ]; then
+            echo "::error::crates/core/src differs from $TAG; publish a new release instead."
+            exit 1
+          fi
+      - name: The release tree is publishable
+        run: |
+          if [ ! -f crates/core/README.md ]; then
+            echo "::error::This tree predates the crates.io setup (no crates/core/README.md). Run on main with from_branch ticked."
+            exit 1
+          fi
       - name: The crate's license files are the repository's
         run: |
           cmp LICENSE crates/core/LICENSE
@@ -124,7 +160,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ (inputs.from_branch && github.ref) || inputs.tag || github.ref }}
       - uses: dtolnay/rust-toolchain@stable
       # crates.io refuses a version twice; a re-run after a successful
       # upload must not fail on it.

@@ -117,9 +117,16 @@ owner `gunterkoenigsmann`, repository `noiseextractor`, workflow
 `crates.yml`, environment `crates-io`; then delete the secret. The
 workflow uses the secret while it exists and trusted publishing otherwise.
 
-To upload a release whose upload failed or was skipped (such as v0.2.0,
-which was tagged before this workflow existed): *Actions*, *crates.io*,
-*Run workflow*, with `tag` set to the release tag and *publish* ticked.
+To upload a release whose upload failed or was skipped: *Actions*,
+*crates.io*, *Run workflow*, with `tag` set to the release tag and
+*publish* ticked.
+
+A release tagged before the crate was publishable (v0.2.0) has no crate
+README, license copies or metadata in its tree, so the same run fails
+there. Tick *from_branch* as well and run it on `main`: the crate is
+then packaged from `main`, after checking that `crates/core/src` is
+still the release's (only added lines in `lib.rs`, such as the README
+doc test) and that the version still matches the tag.
 
 ## Unsigned packages
 
