@@ -111,6 +111,16 @@ The same filters from Python, on files or on NumPy arrays, plus the
 command-line tool below. See the package's
 [README](crates/python/README.md) and [docs/python.md](docs/python.md).
 
+## Rust library
+
+```sh
+cargo add noiseextractor-core
+```
+
+The analysis core (noise reduction, marking and finding sounds, the filter
+model and the chunked engine) as a library under the LGPL; see its
+[README](crates/core/README.md).
+
 ## Building
 
 You need a stable Rust toolchain, CMake and a C++ compiler. The GUI uses

@@ -251,3 +251,36 @@ fn snap_icon_is_the_app_icon() {
         repo_file("packaging/icons/noiseextractor.svg")
     );
 }
+
+/// The license files that crates.io and PyPI ship with the LGPL crates must
+/// be the repository's (a package can only hold files inside its directory,
+/// so they are copies).
+#[test]
+fn published_license_files_are_the_repositorys() {
+    for file in ["LICENSE", "COPYING.LESSER"] {
+        let original = repo_file(file);
+        for dir in ["crates/core", "crates/python"] {
+            assert!(
+                repo_file(&format!("{dir}/{file}")) == original,
+                "{dir}/{file} differs from {file}; copy it again"
+            );
+        }
+    }
+}
+
+/// The crate published on crates.io must point at its README and license
+/// files and include them, and must be publishable (no `publish = false`).
+#[test]
+fn core_manifest_is_ready_for_crates_io() {
+    let manifest = repo_file("crates/core/Cargo.toml");
+    for needle in [
+        "readme = \"README.md\"",
+        "license = \"LGPL-3.0-or-later\"",
+        "\"/README.md\"",
+        "\"/LICENSE\"",
+        "\"/COPYING.LESSER\"",
+    ] {
+        assert!(manifest.contains(needle), "crates/core/Cargo.toml lacks {needle}");
+    }
+    assert!(!manifest.contains("publish = false"));
+}

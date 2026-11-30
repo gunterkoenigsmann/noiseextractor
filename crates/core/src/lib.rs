@@ -55,3 +55,9 @@ pub use engine::{ChunkResult, Engine, EngineConfig, Focus};
 pub use filter::{Filter, FilterAction, FilterKind, Project};
 pub use listen::{Listen, Pick};
 pub use stft::StftConfig;
+
+// The README (shown by crates.io) is tested like a doc comment, so its
+// example keeps compiling and running.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;
