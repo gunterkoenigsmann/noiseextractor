@@ -37,8 +37,10 @@
   encoders (libvorbis, LAME, libopus) are built from vendored sources by
   their `-sys` crates; do not switch to system libraries, the Windows and
   macOS builds have none. No AAC encoder (patent pool, FDK licence not
-  GPL-compatible). Tests decode every format again (Symphonia, or libopus
-  and libvorbis where Symphonia trims wrongly or cannot decode).
+  GPL-compatible). Tests decode every format again. Opening files
+  (`audio.rs`) uses Symphonia, except Ogg Vorbis and Opus, which
+  `ogg_decode.rs` decodes with the same libvorbis and libopus (Symphonia
+  ignores the end trimming and has no Opus, issue #35).
 * Real recordings for tests live in `crates/core/tests/fixtures` (excerpts
   of the maintainer's own recordings, GPL; keep them to a few hundred kB
   and list them in the README there).

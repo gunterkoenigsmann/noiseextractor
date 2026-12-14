@@ -30,7 +30,7 @@ the same way.
 
 ## File associations per package
 
-| Package | Audio files (WAV, FLAC, Ogg, MP3, M4A, AAC) | Projects (`.nxp`) |
+| Package | Audio files (WAV, FLAC, Ogg, Opus, MP3, M4A, AAC) | Projects (`.nxp`) |
 | --- | --- | --- |
 | `.deb` | "Open with" (desktop file `MimeType`) | Default program; type declared in `/usr/share/mime/packages/noiseextractor.xml`, icon `application-x-noiseextractor-project` |
 | AppImage | Through an integration tool (appimaged, AppImageLauncher, Gear Lever), which installs the desktop file | The same tools install the MIME declaration from the AppImage's `usr/share/mime/packages` |

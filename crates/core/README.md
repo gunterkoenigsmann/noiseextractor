@@ -23,8 +23,8 @@ as a library: everything that does not need a window.
   files (`*.nxp`).
 * **A chunked background engine** that processes long recordings nearest
   to the user's focus first, with bounded memory use.
-* **Audio I/O**: decoding of WAV, FLAC, MP3, AAC/ALAC in MP4, Ogg Vorbis and
-  Opus (Symphonia), and streaming export to WAV, FLAC, Ogg Vorbis, MP3, Opus
+* **Audio I/O**: decoding of WAV, FLAC, MP3, AAC/ALAC in MP4 (Symphonia),
+  Ogg Vorbis and Opus (libvorbis, libopus; mono or stereo), and streaming export to WAV, FLAC, Ogg Vorbis, MP3, Opus
   and ALAC. The C encoders (libvorbis, LAME, libopus) are compiled from
   vendored sources, so a C compiler and CMake are needed, but no system
   libraries.

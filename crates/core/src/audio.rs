@@ -1,7 +1,8 @@
 //! Loading and saving audio files.
 //!
-//! Decoding goes through Symphonia (WAV, FLAC, Ogg/Vorbis, MP3, AAC/M4A,
-//! ALAC); writing here produces 32-bit float WAV via `hound`, so no
+//! Decoding goes through Symphonia (WAV, FLAC, MP3, AAC/M4A, ALAC), and
+//! through libvorbis and libopus for Ogg Vorbis and Opus
+//! (`ogg_decode`); writing here produces 32-bit float WAV via `hound`, so no
 //! precision is lost between processing and export. The other export
 //! formats live in [`crate::export`].
 
@@ -23,7 +24,7 @@ pub struct FileType {
 }
 
 /// Every file type [`AudioData::load`] decodes (the Symphonia features
-/// enabled in `Cargo.toml`). The packages offer the program under "Open
+/// enabled in `Cargo.toml`, plus Ogg Vorbis and Opus). The packages offer the program under "Open
 /// with" for exactly these; `tests/packaging.rs` compares this list with
 /// the desktop file, the macOS `Info.plist` and the Windows installer.
 pub const FILE_TYPES: &[FileType] = &[
@@ -41,6 +42,12 @@ pub const FILE_TYPES: &[FileType] = &[
         extensions: &["ogg", "oga"],
         mime_types: &["audio/ogg", "audio/x-vorbis+ogg"],
         uti: "org.xiph.ogg-audio",
+    },
+    // Ogg Opus. Opus in a `.ogg` file is recognised by its content too.
+    FileType {
+        extensions: &["opus"],
+        mime_types: &["audio/x-opus+ogg", "audio/opus"],
+        uti: "org.xiph.opus",
     },
     FileType {
         extensions: &["mp3"],
@@ -135,15 +142,30 @@ impl AudioData {
         self.channels.iter().any(Samples::is_mapped)
     }
 
-    /// Decodes any audio file Symphonia understands, keeping long
+    /// Decodes an audio file of one of the [`FILE_TYPES`], keeping long
     /// recordings in scratch files ([`StorageOptions::default`]).
     pub fn load(path: &Path) -> Result<Self> {
         Self::load_with(path, &StorageOptions::default())
     }
 
-    /// Decodes any audio file Symphonia understands; `storage` tells when
-    /// and where the samples go to scratch files instead of the heap.
+    /// Decodes an audio file of one of the [`FILE_TYPES`]; `storage` tells
+    /// when and where the samples go to scratch files instead of the heap.
+    ///
+    /// Ogg Vorbis and Ogg Opus are recognised by their content and decoded
+    /// with libvorbis and libopus (`ogg_decode`, issue #35); everything else
+    /// goes through Symphonia.
     pub fn load_with(path: &Path, storage: &StorageOptions) -> Result<Self> {
+        if let Some(codec) = crate::ogg_decode::sniff(path)? {
+            let mut out = Collector::new(storage, 0);
+            let rate = crate::ogg_decode::decode(path, codec, &mut out)
+                .with_context(|| format!("cannot decode {}", path.display()))?;
+            return out.finish(rate, path);
+        }
+        Self::load_symphonia(path, storage)
+    }
+
+    /// Decodes any file Symphonia understands.
+    fn load_symphonia(path: &Path, storage: &StorageOptions) -> Result<Self> {
         use symphonia::core::audio::SampleBuffer;
         use symphonia::core::codecs::DecoderOptions;
         use symphonia::core::errors::Error as SymError;
@@ -165,10 +187,7 @@ impl AudioData {
         let track = format.default_track().context("file contains no audio track")?.clone();
         let mut decoder = symphonia::default::get_codecs().make(&track.codec_params, &DecoderOptions::default())?;
         let mut sample_rate = track.codec_params.sample_rate.unwrap_or(0);
-        // Known length (not every format says): reserve exactly, so the
-        // vectors do not grow by doubling and leave capacity unused.
-        let expected = track.codec_params.n_frames.unwrap_or(0) as usize;
-        let mut channels: Vec<SamplesWriter> = Vec::new();
+        let mut out = Collector::new(storage, track.codec_params.n_frames.unwrap_or(0) as usize);
         loop {
             let packet = match format.next_packet() {
                 Ok(p) => p,
@@ -189,49 +208,11 @@ impl AudioData {
             let spec = *decoded.spec();
             sample_rate = spec.rate;
             let nch = spec.channels.count();
-            if channels.is_empty() {
-                // Plus one vector for the mono mix of several channels.
-                let vectors = nch + usize::from(nch > 1);
-                let fits = expected.saturating_mul(vectors * 4) <= storage.spill_above_bytes;
-                channels = (0..nch)
-                    .map(|_| SamplesWriter::new(if fits { expected } else { 0 }))
-                    .collect();
-            }
             let mut buf = SampleBuffer::<f32>::new(decoded.capacity() as u64, spec);
             buf.copy_interleaved_ref(decoded);
-            for frame in buf.samples().chunks(nch) {
-                for (c, &s) in channels.iter_mut().zip(frame) {
-                    c.push(s)?;
-                }
-            }
-            let vectors = channels.len() + usize::from(channels.len() > 1);
-            let bytes = channels[0].len().saturating_mul(vectors * 4);
-            if bytes > storage.spill_above_bytes && !channels[0].is_spilled() {
-                for c in &mut channels {
-                    c.spill(&storage.dir)?;
-                }
-            }
+            out.push_interleaved(buf.samples(), nch)?;
         }
-        if channels.is_empty() || sample_rate == 0 {
-            bail!("no audio could be decoded from {}", path.display());
-        }
-        // A channel cut short by a damaged packet is padded with silence.
-        let len = channels.iter().map(SamplesWriter::len).max().unwrap_or(0);
-        for c in &mut channels {
-            while c.len() < len {
-                c.push(0.0)?;
-            }
-        }
-        let channels = channels
-            .into_iter()
-            .map(SamplesWriter::finish)
-            .collect::<Result<Vec<_>>>()?;
-        let mono = samples::mix(&channels, storage)?;
-        Ok(Self {
-            sample_rate,
-            channels,
-            mono,
-        })
+        out.finish(sample_rate, path)
     }
 
     /// Writes the recording as a 32-bit float WAV file.
@@ -289,6 +270,109 @@ impl WavStreamWriter {
     pub fn finish(self) -> Result<()> {
         self.writer.finalize()?;
         Ok(())
+    }
+}
+
+/// Collects decoded samples channel by channel while a file is decoded,
+/// moving them to scratch files once they outgrow
+/// [`StorageOptions::spill_above_bytes`]. Shared by the Symphonia and the
+/// Ogg decoders (`ogg_decode`).
+pub(crate) struct Collector<'a> {
+    /// Where and when to spill.
+    storage: &'a StorageOptions,
+    /// Samples per channel the file says it has (0 if unknown), so the
+    /// vectors can be reserved exactly instead of growing by doubling.
+    expected: usize,
+    /// One writer per channel; empty until the first samples arrive, which
+    /// tell the channel count.
+    channels: Vec<SamplesWriter>,
+}
+
+impl<'a> Collector<'a> {
+    /// An empty collector; `expected` is the length per channel if known.
+    pub(crate) fn new(storage: &'a StorageOptions, expected: usize) -> Self {
+        Self {
+            storage,
+            expected,
+            channels: Vec::new(),
+        }
+    }
+
+    /// Creates the writers on the first call; later calls keep them.
+    fn ensure_channels(&mut self, nch: usize) {
+        if self.channels.is_empty() && nch > 0 {
+            // Plus one vector for the mono mix of several channels.
+            let vectors = nch + usize::from(nch > 1);
+            let fits = self.expected.saturating_mul(vectors * 4) <= self.storage.spill_above_bytes;
+            self.channels = (0..nch)
+                .map(|_| SamplesWriter::new(if fits { self.expected } else { 0 }))
+                .collect();
+        }
+    }
+
+    /// Appends interleaved frames of `nch` channels. Channels beyond the
+    /// first call's count are dropped.
+    pub(crate) fn push_interleaved(&mut self, samples: &[f32], nch: usize) -> Result<()> {
+        self.ensure_channels(nch);
+        if nch == 0 {
+            return Ok(());
+        }
+        for frame in samples.chunks(nch) {
+            for (c, &s) in self.channels.iter_mut().zip(frame) {
+                c.push(s)?;
+            }
+        }
+        self.spill_if_large()
+    }
+
+    /// Appends one slice per channel.
+    pub(crate) fn push_planar<S: AsRef<[f32]>>(&mut self, planes: &[S]) -> Result<()> {
+        self.ensure_channels(planes.len());
+        for (c, p) in self.channels.iter_mut().zip(planes) {
+            c.extend(p.as_ref())?;
+        }
+        self.spill_if_large()
+    }
+
+    /// Moves every channel to a scratch file once they (and their mono
+    /// mix) need more than the configured number of bytes.
+    fn spill_if_large(&mut self) -> Result<()> {
+        let Some(first) = self.channels.first() else {
+            return Ok(());
+        };
+        let vectors = self.channels.len() + usize::from(self.channels.len() > 1);
+        let bytes = first.len().saturating_mul(vectors * 4);
+        if bytes > self.storage.spill_above_bytes && !first.is_spilled() {
+            for c in &mut self.channels {
+                c.spill(&self.storage.dir)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The recording; `path` only names the file in errors.
+    pub(crate) fn finish(self, sample_rate: u32, path: &Path) -> Result<AudioData> {
+        let mut channels = self.channels;
+        if channels.is_empty() || sample_rate == 0 {
+            bail!("no audio could be decoded from {}", path.display());
+        }
+        // A channel cut short by a damaged packet is padded with silence.
+        let len = channels.iter().map(SamplesWriter::len).max().unwrap_or(0);
+        for c in &mut channels {
+            while c.len() < len {
+                c.push(0.0)?;
+            }
+        }
+        let channels = channels
+            .into_iter()
+            .map(SamplesWriter::finish)
+            .collect::<Result<Vec<_>>>()?;
+        let mono = samples::mix(&channels, self.storage)?;
+        Ok(AudioData {
+            sample_rate,
+            channels,
+            mono,
+        })
     }
 }
 

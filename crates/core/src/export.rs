@@ -1358,8 +1358,14 @@ mod tests {
         assert_eq!(back.len(), 2);
         assert_eq!(back[0].len(), ch[0].len());
         assert_tones(&back, 44_100);
-        // Symphonia, which the program opens files with, still decodes it.
-        assert_tones(&AudioData::load(&path).unwrap().channels, 44_100);
+        // Opening the file gives exactly the same samples (issue #35:
+        // Symphonia used to return up to one block too many).
+        let opened = AudioData::load(&path).unwrap();
+        assert_eq!(opened.sample_rate, 44_100);
+        assert_eq!(opened.channels.len(), 2);
+        for (o, b) in opened.channels.iter().zip(&back) {
+            assert_eq!(o, b);
+        }
     }
 
     #[test]
@@ -1504,6 +1510,99 @@ mod tests {
             .finish()
             .unwrap();
         assert_eq!(decode_opus(&empty).1[0].len(), 0);
+        // A file without audio is reported, not opened as an empty one.
+        let err = AudioData::load(&empty).err().unwrap();
+        assert!(format!("{err:#}").contains("no audio"), "{err:#}");
+    }
+
+    /// Asserts that opening `path` gives exactly what [`decode_opus`]
+    /// (the reference way of decoding) gives, at 48 kHz.
+    fn assert_opens_like_reference(path: &Path) {
+        let (_, reference) = decode_opus(path);
+        let opened = AudioData::load(path).unwrap();
+        assert_eq!(opened.sample_rate, 48_000);
+        assert_eq!(opened.channels.len(), reference.len());
+        for (o, r) in opened.channels.iter().zip(&reference) {
+            assert_eq!(o, r);
+        }
+    }
+
+    #[test]
+    fn exported_opus_opens_again() {
+        // Issue #35: Symphonia has no Opus decoder.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("t.opus");
+        let ch = tones(48_000, 1.0);
+        export(&path, ExportOptions::new(ExportFormat::Opus), 48_000, &ch);
+        assert_opens_like_reference(&path);
+        let opened = AudioData::load(&path).unwrap();
+        assert_eq!(opened.len(), ch[0].len());
+        assert_tones(&opened.channels, 48_000);
+        // Opus in a file named .ogg is recognised by its content.
+        let renamed = dir.path().join("t.ogg");
+        std::fs::copy(&path, &renamed).unwrap();
+        assert_opens_like_reference(&renamed);
+    }
+
+    #[test]
+    fn mono_and_odd_length_opus_open_with_exact_length() {
+        let dir = tempfile::tempdir().unwrap();
+        // Lengths that end inside a packet, just after one, and inside the
+        // first one (shorter than the pre-skip, too).
+        for len in [100, 960, 961, 48_017] {
+            let path = dir.path().join(format!("m{len}.opus"));
+            let ch = vec![tones(48_000, 1.1).remove(0)[..len].to_vec()];
+            export(&path, ExportOptions::new(ExportFormat::Opus), 48_000, &ch);
+            assert_opens_like_reference(&path);
+            assert_eq!(AudioData::load(&path).unwrap().len(), len);
+        }
+    }
+
+    #[test]
+    fn long_ogg_files_spill_to_scratch_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let ch = tones(48_000, 1.0);
+        let storage = crate::samples::StorageOptions {
+            spill_above_bytes: 10_000,
+            dir: dir.path().to_path_buf(),
+        };
+        for f in [ExportFormat::Vorbis, ExportFormat::Opus] {
+            let path = dir.path().join(format!("t.{}", f.extension()));
+            export(&path, ExportOptions::new(f), 48_000, &ch);
+            let mapped = AudioData::load_with(&path, &storage).unwrap();
+            assert!(mapped.is_mapped());
+            let heap = AudioData::load(&path).unwrap();
+            assert!(!heap.is_mapped());
+            assert_eq!(mapped.channels, heap.channels);
+            assert_eq!(mapped.mono(), heap.mono());
+        }
+    }
+
+    #[test]
+    fn cut_off_opus_opens_what_is_there() {
+        // A recording whose end is missing (no end-of-stream page, the
+        // last page cut in two) still opens, as far as it goes. Ten
+        // seconds, so that the audio spans several pages.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("t.opus");
+        export(
+            &path,
+            ExportOptions::new(ExportFormat::Opus),
+            48_000,
+            &tones(48_000, 10.0),
+        );
+        let bytes = std::fs::read(&path).unwrap();
+        let cut = dir.path().join("cut.opus");
+        std::fs::write(&cut, &bytes[..bytes.len() * 2 / 3]).unwrap();
+        let opened = AudioData::load(&cut).unwrap();
+        assert!(
+            (3 * 48_000..480_000).contains(&opened.len()),
+            "{} samples",
+            opened.len()
+        );
+        // Only the headers: no audio, a clean error.
+        std::fs::write(&cut, &bytes[..200]).unwrap();
+        assert!(AudioData::load(&cut).is_err());
     }
 
     #[test]
