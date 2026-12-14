@@ -220,8 +220,7 @@ works the same on Linux, Windows and macOS.
 AAC is missing on purpose: AAC encoders are still licensed through a patent
 pool, and the one good free encoder (FDK AAC) has a licence that is not
 compatible with the GPL. Apple Lossless, by contrast, has been open source
-(Apache 2.0) and royalty free since 2011. Exported Opus files cannot be
-opened again yet (the decoder library has no Opus support).
+(Apache 2.0) and royalty free since 2011.
 
 ## How filters combine
 

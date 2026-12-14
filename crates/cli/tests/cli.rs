@@ -728,7 +728,7 @@ fn process_writes_every_export_format() {
     let dir = tempfile::tempdir().unwrap();
     let input = dir.path().join("in.wav");
     let audio = write_test_audio(&input);
-    // Opus is checked in the core crate's tests: Symphonia cannot decode it.
+    // Opus is always 48 kHz, so it is checked separately below.
     for ext in ["flac", "ogg", "mp3", "m4a"] {
         let output = dir.path().join(format!("out.{ext}"));
         let st = bin()
@@ -741,12 +741,18 @@ fn process_writes_every_export_format() {
         assert!(st.success(), "{ext}");
         let out = AudioData::load(&output).unwrap();
         assert_eq!(out.sample_rate, 16000, "{ext}");
-        // Lossy codecs may add encoder delay or padding at the end.
-        assert!(
-            out.len() >= audio.len() && out.len() < audio.len() + 4000,
-            "{ext}: {}",
-            out.len()
-        );
+        // MP3 has no gapless information, so its encoder delay and padding
+        // stay; the other formats keep the exact length (Ogg Vorbis since
+        // issue #35).
+        if ext == "mp3" {
+            assert!(
+                out.len() >= audio.len() && out.len() < audio.len() + 4000,
+                "{}",
+                out.len()
+            );
+        } else {
+            assert_eq!(out.len(), audio.len(), "{ext}");
+        }
         // The tone survives the denoising and the encoding.
         let tone = rms(&out.channels[0][20000..28000]);
         assert!(tone > 0.25, "{ext}: tone rms {tone}");
@@ -761,6 +767,17 @@ fn process_writes_every_export_format() {
         .unwrap();
     assert!(st.success());
     assert!(std::fs::read(&opus).unwrap().starts_with(b"OggS"));
+    // Since issue #35 the result opens again, resampled to 48 kHz with
+    // exactly three times the samples, and can itself be processed.
+    let out = AudioData::load(&opus).unwrap();
+    assert_eq!(out.sample_rate, 48_000);
+    assert_eq!(out.len(), 3 * audio.len());
+    let tone = rms(&out.channels[0][60_000..84_000]);
+    assert!(tone > 0.25, "opus: tone rms {tone}");
+    let again = dir.path().join("again.wav");
+    let st = bin().arg("process").arg(&opus).arg("-o").arg(&again).status().unwrap();
+    assert!(st.success());
+    assert_eq!(AudioData::load(&again).unwrap().len(), out.len());
 }
 
 #[test]

@@ -29,6 +29,7 @@
                 <string>com.microsoft.waveform-audio</string>
                 <string>org.xiph.flac</string>
                 <string>org.xiph.ogg-audio</string>
+                <string>org.xiph.opus</string>
                 <string>public.mp3</string>
                 <string>public.mpeg-4-audio</string>
                 <string>public.aac-audio</string>
@@ -127,6 +128,28 @@
                 <array>
                     <string>audio/ogg</string>
                     <string>audio/x-vorbis+ogg</string>
+                </array>
+            </dict>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key>
+            <string>org.xiph.opus</string>
+            <key>UTTypeDescription</key>
+            <string>Opus audio</string>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>public.audio</string>
+            </array>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array>
+                    <string>opus</string>
+                </array>
+                <key>public.mime-type</key>
+                <array>
+                    <string>audio/x-opus+ogg</string>
+                    <string>audio/opus</string>
                 </array>
             </dict>
         </dict>

@@ -40,6 +40,7 @@ pub mod filter;
 pub mod listen;
 pub mod noise;
 pub mod normalize;
+mod ogg_decode;
 pub mod project_file;
 pub mod render;
 pub mod rhythm;

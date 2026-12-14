@@ -61,7 +61,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 Name: "projects"; Description: "Open noiseextractor projects (.nxp) with noiseextractor"; GroupDescription: "File associations:"
-Name: "openwith"; Description: "Offer noiseextractor in ""Open with"" for audio files (WAV, FLAC, Ogg, MP3, M4A, AAC)"; GroupDescription: "File associations:"
+Name: "openwith"; Description: "Offer noiseextractor in ""Open with"" for audio files (WAV, FLAC, Ogg, Opus, MP3, M4A, AAC)"; GroupDescription: "File associations:"
 
 [Files]
 ; Everything of the zip release: both programs, the icon, the license.
@@ -81,6 +81,7 @@ Root: HKA; Subkey: "Software\Classes\.wav\OpenWithProgids"; ValueType: string; V
 Root: HKA; Subkey: "Software\Classes\.flac\OpenWithProgids"; ValueType: string; ValueName: "noiseextractor.audio"; ValueData: ""; Flags: uninsdeletevalue; Tasks: openwith
 Root: HKA; Subkey: "Software\Classes\.ogg\OpenWithProgids"; ValueType: string; ValueName: "noiseextractor.audio"; ValueData: ""; Flags: uninsdeletevalue; Tasks: openwith
 Root: HKA; Subkey: "Software\Classes\.oga\OpenWithProgids"; ValueType: string; ValueName: "noiseextractor.audio"; ValueData: ""; Flags: uninsdeletevalue; Tasks: openwith
+Root: HKA; Subkey: "Software\Classes\.opus\OpenWithProgids"; ValueType: string; ValueName: "noiseextractor.audio"; ValueData: ""; Flags: uninsdeletevalue; Tasks: openwith
 Root: HKA; Subkey: "Software\Classes\.mp3\OpenWithProgids"; ValueType: string; ValueName: "noiseextractor.audio"; ValueData: ""; Flags: uninsdeletevalue; Tasks: openwith
 Root: HKA; Subkey: "Software\Classes\.m4a\OpenWithProgids"; ValueType: string; ValueName: "noiseextractor.audio"; ValueData: ""; Flags: uninsdeletevalue; Tasks: openwith
 Root: HKA; Subkey: "Software\Classes\.aac\OpenWithProgids"; ValueType: string; ValueName: "noiseextractor.audio"; ValueData: ""; Flags: uninsdeletevalue; Tasks: openwith
@@ -88,6 +89,7 @@ Root: HKA; Subkey: "Software\Classes\Applications\noiseextractor.exe\SupportedTy
 Root: HKA; Subkey: "Software\Classes\Applications\noiseextractor.exe\SupportedTypes"; ValueType: string; ValueName: ".flac"; ValueData: ""; Tasks: openwith
 Root: HKA; Subkey: "Software\Classes\Applications\noiseextractor.exe\SupportedTypes"; ValueType: string; ValueName: ".ogg"; ValueData: ""; Tasks: openwith
 Root: HKA; Subkey: "Software\Classes\Applications\noiseextractor.exe\SupportedTypes"; ValueType: string; ValueName: ".oga"; ValueData: ""; Tasks: openwith
+Root: HKA; Subkey: "Software\Classes\Applications\noiseextractor.exe\SupportedTypes"; ValueType: string; ValueName: ".opus"; ValueData: ""; Tasks: openwith
 Root: HKA; Subkey: "Software\Classes\Applications\noiseextractor.exe\SupportedTypes"; ValueType: string; ValueName: ".mp3"; ValueData: ""; Tasks: openwith
 Root: HKA; Subkey: "Software\Classes\Applications\noiseextractor.exe\SupportedTypes"; ValueType: string; ValueName: ".m4a"; ValueData: ""; Tasks: openwith
 Root: HKA; Subkey: "Software\Classes\Applications\noiseextractor.exe\SupportedTypes"; ValueType: string; ValueName: ".aac"; ValueData: ""; Tasks: openwith
